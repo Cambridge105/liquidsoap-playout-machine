@@ -53,7 +53,7 @@ def main():
         end = event['end'].get('dateTime', event['end'].get('date'))
         match = re.search(r"PID:([A-z0-9\-]+)",event['description'])
         if not match:
-            print("ERROR: no PID for ",event['summary'])
+            print('No PID for event ', event['summary'])
         else:
             pid = match.group(1)
             expected_file_name = dateutil.parser.isoparse(start).strftime('%Y%m%d_%H%M') + "_" + pid.lower()
