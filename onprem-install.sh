@@ -55,9 +55,10 @@ EOF
 	sudo systemctl start ${timer_name}.timer
 }
 
-# Clear out any old LS files - both historical and where the future schedule may have changed PID for a slot
+# Clear out any old LS files. (makeSchedule.py removes those for future slots where the schedule has changed)
 # Only do this once a day when we aren't live in case deleting a file that's currently playing upsets LS
-make_timer "tidy-old-liqs" "/bin/rm /home/ubuntu/prerecs/*.liq" "04:40:00"
+# This needs a shell, because systemd does not expand wildcards itself
+make_timer "tidy-old-liqs" "/bin/sh -c 'rm -f /home/ubuntu/prerecs/*.liq'" "04:40:00"
 
 # Grab the schedule from Google Calendar and turn it into a CSV
 make_timer "parse-schedule" "/usr/bin/python3 /home/ubuntu/liquidsoap-playout-machine/parseSchedule.py" "*:45:00"

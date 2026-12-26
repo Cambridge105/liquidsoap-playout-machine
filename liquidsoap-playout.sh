@@ -4,9 +4,9 @@ source /home/ubuntu/.bash_profile
 # Assumption: we never fire before the top of the hour, and all slots start on the hour
 TIME_PREFIX=$(date +"%Y%m%d_%H00")
 # Find, if available, a liquidsoap file for this slot
-# Assumption: there will be no more than one liquidsoap file. This should hold true
-# as long as there aren't any within-day schedule changes after the original file
-# has been uploaded
+# Assumption: there will be no more than one liquidsoap file. makeSchedule.py removes
+# out of date ones, so this should hold true as long as there is only one programme's
+# MP3 for the slot (or two half-hour programmes, which get joined)
 PLAYOUT_TARGET=$(ls /home/ubuntu/prerecs/$TIME_PREFIX*.liq | head -n 1)
 # If there is one, play it!
 if [ -f "$PLAYOUT_TARGET" ]; then

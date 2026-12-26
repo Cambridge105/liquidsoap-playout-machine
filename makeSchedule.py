@@ -32,6 +32,7 @@ def resample_to_48k(filepath):
     os.replace(partial, resampled)
     return resampled
 
+written_liqs = set()
 for filename in os.listdir(directory):
     if filename.endswith(".mp3"): 
         filepath = os.path.join(directory, filename)
@@ -101,9 +102,17 @@ for filename in os.listdir(directory):
         lsfile.close()
         st = os.stat("/home/ubuntu/prerecs/" + filename + ".liq")
         os.chmod("/home/ubuntu/prerecs/" + filename + ".liq", st.st_mode | stat.S_IEXEC)
+        written_liqs.add(filename + ".liq")
 
         continue
     else:
         continue
 
-
+# Remove liquidsoap files for upcoming slots that we didn't just write. Their programme has been moved, removed
+# or joined into a full hour since an earlier run, and liquidsoap-playout.sh could play them by mistake.
+# Leave past slots alone, as one of them may be playing now. The daily tidy-old-liqs timer clears those.
+time_now = datetime.datetime.now().strftime("%Y%m%d_%H%M")
+for filename in os.listdir(directory):
+    if filename.endswith(".mp3.liq") and filename[:13] > time_now and filename not in written_liqs:
+        print("Removing out of date liquidsoap file: " + filename)
+        os.remove(os.path.join(directory, filename))
