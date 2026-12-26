@@ -1,10 +1,29 @@
 #!/usr/bin/python3
 
-import os, datetime, stat 
+import os, datetime, stat, subprocess
 today = datetime.datetime.today().strftime('%Y%m%d')
 directory = "/home/ubuntu/prerecs/"
+
+def get_samplerate(path):
+    return subprocess.run(["mp3info", "-p", "%Q", path], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+
+def join_as_48k(firstfile, secondfile, joinedfile):
+    """Join two files with different sample rates, re-encoding both to 48k stereo"""
+    # Write elsewhere first, so that makeSchedule.py never sees a partial file
+    partial = "/home/ubuntu/joined.partial"
+    audioformat = "aformat=sample_rates=48000:channel_layouts=stereo"
+    joinfilter = "[0:a:0]" + audioformat + "[a];[1:a:0]" + audioformat + "[b];[a][b]concat=n=2:v=0:a=1[out]"
+    result = subprocess.run(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", firstfile, "-i", secondfile,
+                             "-filter_complex", joinfilter, "-map", "[out]",
+                             "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", partial])
+    if result.returncode != 0:
+        print("Re-encoding failed, keeping the unconverted join: " + joinedfile)
+        return
+    os.replace(partial, joinedfile)
+
 for filename in os.listdir(directory):
-    if filename.endswith(".mp3"): 
+    # Ignore the files we made on earlier runs, or they could be trimmed and joined again
+    if filename.endswith(".mp3") and not filename.endswith(("-trimmed.mp3", "_joined.mp3")):
         filepath = os.path.join(directory, filename)
         # Is file name representing a time in the past?
         fileyear = filename[:4]
@@ -48,4 +67,9 @@ for filename in os.listdir(directory):
                 os.system("ffmpeg -y -ss 00:00:00 -t 00:30:00 -i " + filepath + " -acodec copy " + outputfile)
                 #Now concatenate first file to second
                 os.system("echo \"file '" + outputfile + "'\nfile '" + secondfile + "'\" > /home/ubuntu/filelist.txt")
-                os.system("ffmpeg -y -f concat -safe 0 -i /home/ubuntu/filelist.txt -c copy " + directory + fileyear + filemnth + filedate + "_" + filehour + "00_joined.mp3")
+                joinedfile = directory + fileyear + filemnth + filedate + "_" + filehour + "00_joined.mp3"
+                os.system("ffmpeg -y -f concat -safe 0 -i /home/ubuntu/filelist.txt -c copy " + joinedfile)
+                # That copies the audio as is, so if the sample rates differ, replace it with a 48k re-encode
+                # This is slower, so only do it for programmes due soon (a later hourly run will do the others)
+                if fileplay < datetime.datetime.now() + datetime.timedelta(hours=2) and get_samplerate(outputfile) != get_samplerate(secondfile):
+                    join_as_48k(outputfile, secondfile, joinedfile)

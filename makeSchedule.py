@@ -1,10 +1,37 @@
 #!/usr/bin/python3
 
-import os, datetime, stat
+import os, datetime, stat, subprocess
 import config
 
 today = datetime.datetime.today().strftime('%Y%m%d')
 directory = "/home/ubuntu/prerecs/"
+
+# Resampled copies live outside the prerecs directory. If we changed the originals, the hourly
+# S3 sync would see a different file size and download them again.
+resampled_directory = "/home/ubuntu/prerecs_48k/"
+os.makedirs(resampled_directory, exist_ok=True)
+for filename in os.listdir(resampled_directory):
+    if not os.path.isfile(os.path.join(directory, filename)):
+        os.remove(os.path.join(resampled_directory, filename))
+
+def resample_to_48k(filepath):
+    """Return the path of a 48k copy of filepath, or filepath itself if resampling fails"""
+    resampled = os.path.join(resampled_directory, os.path.basename(filepath))
+    source_mtime = int(os.path.getmtime(filepath))
+    # The copy is given the original's modified time, so a match means it is still up to date
+    if os.path.isfile(resampled) and int(os.path.getmtime(resampled)) == source_mtime:
+        return resampled
+    # Write to a temporary name so that a partial file is never played
+    partial = resampled + ".partial"
+    result = subprocess.run(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", filepath, "-map", "0:a:0",
+                             "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", partial])
+    if result.returncode != 0:
+        print("Resampling failed, using the original file: " + filepath)
+        return filepath
+    os.utime(partial, (source_mtime, source_mtime))
+    os.replace(partial, resampled)
+    return resampled
+
 for filename in os.listdir(directory):
     if filename.endswith(".mp3"): 
         filepath = os.path.join(directory, filename)
@@ -54,6 +81,14 @@ for filename in os.listdir(directory):
            if os.path.isfile(directory + fileyear + filemnth + filedate + "_" + filehour + "00_joined.mp3"):
                # The hour has two 30 min programmes which are already joined, so we need to schedule that instead of this original file
                continue		   
+
+        # What is the sample rate? If 44.1k, we need to resample the file to 48k
+        # Only do this for programmes due soon, so there is little to resample before the top of the hour.
+        # Later programmes are scheduled with the original file for now, and resampled by a later hourly run.
+        if fileplay < datetime.datetime.now() + datetime.timedelta(hours=2):
+            samplerate = subprocess.run(["mp3info", "-p", "%Q", filepath], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+            if samplerate == "44100":
+                filepath = resample_to_48k(filepath)
 
         # Write the liquidsoap for the file
         ls = "settings.frame.audio.samplerate.set(48000)\nsettings.frame.audio.channels.set(2)\n"
